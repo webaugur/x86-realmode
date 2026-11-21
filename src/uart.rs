@@ -71,7 +71,12 @@ pub trait SerialBackend {
     /// Current modem status inputs. Default: CTS, DSR and DCD asserted (a null-modem cable with
     /// handshake lines looped back), RI off.
     fn modem_status(&mut self) -> ModemStatus {
-        ModemStatus { cts: true, dsr: true, ri: false, dcd: true }
+        ModemStatus {
+            cts: true,
+            dsr: true,
+            ri: false,
+            dcd: true,
+        }
     }
 }
 
@@ -189,7 +194,7 @@ impl<B: SerialBackend> Uart16550<B> {
         let cap = if self.fifo_enabled { FIFO } else { 1 };
         if self.rx_len >= cap {
             self.lsr_err |= 0x02; // overrun
-            // keep newest byte in the last slot, like the 8250 holding register
+                                  // keep newest byte in the last slot, like the 8250 holding register
             let i = (self.rx_head + self.rx_len - 1) % FIFO;
             self.rx[i] = b;
             return;
@@ -459,7 +464,10 @@ mod tests {
             self.ctl = (d, r)
         }
         fn modem_status(&mut self) -> ModemStatus {
-            ModemStatus { cts: self.cts, ..Default::default() }
+            ModemStatus {
+                cts: self.cts,
+                ..Default::default()
+            }
         }
     }
 
@@ -470,7 +478,15 @@ mod tests {
         u.write(0, 0x0C);
         u.write(1, 0);
         u.write(3, 0x1B); // 8E1
-        assert_eq!(u.backend.cfg, Some(LineConfig { baud: 9600, data_bits: 8, parity: b'E', stop_bits: 1 }));
+        assert_eq!(
+            u.backend.cfg,
+            Some(LineConfig {
+                baud: 9600,
+                data_bits: 8,
+                parity: b'E',
+                stop_bits: 1
+            })
+        );
         u.write(4, 0x03);
         assert_eq!(u.backend.ctl, (true, true));
         u.write(0, b'A');
@@ -515,7 +531,15 @@ mod tests {
         let mut c = crate::Cpu::default();
         c.set_ax(0x00E3); // init 9600 8N1
         assert!(int14(&mut c, &mut u));
-        assert_eq!(u.line_config(), LineConfig { baud: 9600, data_bits: 8, parity: b'N', stop_bits: 1 });
+        assert_eq!(
+            u.line_config(),
+            LineConfig {
+                baud: 9600,
+                data_bits: 8,
+                parity: b'N',
+                stop_bits: 1
+            }
+        );
         c.set_ax(0x0141);
         int14(&mut c, &mut u);
         assert_eq!(c.ah() & 0x80, 0);

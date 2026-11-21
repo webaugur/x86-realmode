@@ -192,7 +192,13 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         let reg = (b >> 3) & 7;
         let rm = b & 7;
         if md == 3 {
-            return Rm { reg, rm, mem: false, seg: 0, off: 0 };
+            return Rm {
+                reg,
+                rm,
+                mem: false,
+                seg: 0,
+                off: 0,
+            };
         }
         let c = &self.cpu;
         let (bx, bp, si, di) = (c.bx(), c.bp(), c.si(), c.di());
@@ -216,7 +222,13 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
             _ => {}
         }
         self.cycles += 8;
-        Rm { reg, rm, mem: true, seg: p.seg.unwrap_or(dseg), off }
+        Rm {
+            reg,
+            rm,
+            mem: true,
+            seg: p.seg.unwrap_or(dseg),
+            off,
+        }
     }
     #[inline]
     fn rd(&mut self, m: &Rm, sz: u8) -> u32 {
@@ -328,7 +340,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
 
     /// Group 2 shifts/rotates, bit by bit (exact for every count, including 8086 counts > width).
     fn shift(&mut self, op: u8, sz: u8, v: u32, count: u32) -> u32 {
-        let count = if self.model >= CpuModel::I80186 { count & 0x1F } else { count };
+        let count = if self.model >= CpuModel::I80186 {
+            count & 0x1F
+        } else {
+            count
+        };
         if count == 0 {
             return v;
         }
@@ -410,7 +426,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
     // ---------------- interrupts from instructions ----------------
     fn fault<H: Hooks<M, I>>(&mut self, h: &mut H, vector: u8) -> R {
         // 8086: the pushed IP is the next instruction; 80186+: the faulting instruction.
-        let ip = if self.model == CpuModel::I8086 { self.cpu.ip } else { self.start_ip };
+        let ip = if self.model == CpuModel::I8086 {
+            self.cpu.ip
+        } else {
+            self.start_ip
+        };
         self.interrupt(h, vector, ip)
     }
     fn invalid<H: Hooks<M, I>>(&mut self, h: &mut H, opcode: u16) -> R {
@@ -418,13 +438,21 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
             let ip = self.start_ip;
             return self.interrupt(h, 6, ip);
         }
-        Err(Stop::InvalidOpcode { cs: self.cpu.cs(), ip: self.start_ip, opcode })
+        Err(Stop::InvalidOpcode {
+            cs: self.cpu.cs(),
+            ip: self.start_ip,
+            opcode,
+        })
     }
 
     // ---------------- string instructions ----------------
     fn string_op(&mut self, op: u8, sz: u8, p: &Pfx) {
         let src = p.seg.unwrap_or(DS);
-        let d = if self.cpu.flags & DF != 0 { (sz as u16).wrapping_neg() } else { sz as u16 };
+        let d = if self.cpu.flags & DF != 0 {
+            (sz as u16).wrapping_neg()
+        } else {
+            sz as u16
+        };
         let cmp = matches!(op, 0xA6 | 0xA7 | 0xAE | 0xAF);
         let mut n: u64 = 0;
         loop {
@@ -515,10 +543,18 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 if naf {
                     r = if sub { r.wrapping_sub(6) } else { r.wrapping_add(6) };
                 }
-                let hi_lim = if self.model == CpuModel::I8086 && af { 0x9F } else { 0x99 };
+                let hi_lim = if self.model == CpuModel::I8086 && af {
+                    0x9F
+                } else {
+                    0x99
+                };
                 let ncf = al > hi_lim || cf;
                 if ncf {
-                    r = if sub { r.wrapping_sub(0x60) } else { r.wrapping_add(0x60) };
+                    r = if sub {
+                        r.wrapping_sub(0x60)
+                    } else {
+                        r.wrapping_add(0x60)
+                    };
                 }
                 self.cpu.set_al(r);
                 let mut f = szp(1, r as u32);
@@ -529,7 +565,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                     f |= AF;
                 }
                 // OF is undefined; compute it like an 8-bit add/sub of the correction
-                let ofl = if sub { (al ^ r) & al & 0x80 != 0 } else { (al ^ r) & r & 0x80 != 0 };
+                let ofl = if sub {
+                    (al ^ r) & al & 0x80 != 0
+                } else {
+                    (al ^ r) & r & 0x80 != 0
+                };
                 if ofl {
                     f |= OF;
                 }
@@ -543,7 +583,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 if adj {
                     if self.model == CpuModel::I8086 {
                         let nal = if sub { al.wrapping_sub(6) } else { al.wrapping_add(6) };
-                        let nah = if sub { ((ax >> 8) as u8).wrapping_sub(1) } else { ((ax >> 8) as u8).wrapping_add(1) };
+                        let nah = if sub {
+                            ((ax >> 8) as u8).wrapping_sub(1)
+                        } else {
+                            ((ax >> 8) as u8).wrapping_add(1)
+                        };
                         ax = (nah as u16) << 8 | nal as u16;
                     } else if sub {
                         ax = ax.wrapping_sub(6);
@@ -568,7 +612,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         let bits = sz as u32 * 8;
         let m = mask(sz) as u64;
         let acc_lo = self.cpu.reg(sz, 0) as u64;
-        let acc_hi = if sz == 1 { (self.cpu.ah()) as u64 } else { self.cpu.reg(sz, 2) as u64 };
+        let acc_hi = if sz == 1 {
+            (self.cpu.ah()) as u64
+        } else {
+            self.cpu.reg(sz, 2) as u64
+        };
         match op {
             4 | 5 => {
                 let (lo, hi, ovf) = if op == 4 {
@@ -663,7 +711,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
     pub(crate) fn exec<H: Hooks<M, I>>(&mut self, h: &mut H) -> R {
         let is386 = self.model == CpuModel::I80386;
         let is186 = self.model >= CpuModel::I80186;
-        let mut p = Pfx { seg: None, rep: 0, osz: 2 };
+        let mut p = Pfx {
+            seg: None,
+            rep: 0,
+            osz: 2,
+        };
         let mut op;
         let mut nprefix = 0u32;
         loop {
@@ -823,7 +875,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
             0x69 | 0x6B => {
                 let m = self.modrm(&p);
                 let a = self.rd(&m, osz);
-                let b = if op == 0x69 { self.fetch_sz(osz) } else { self.fetch_simm8() };
+                let b = if op == 0x69 {
+                    self.fetch_sz(osz)
+                } else {
+                    self.fetch_simm8()
+                };
                 let r = self.imul3(osz, a, b);
                 self.cpu.set_reg(osz, m.reg as usize, r);
             }
@@ -840,7 +896,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 let sz = if op & 1 == 0 { 1 } else { osz };
                 let m = self.modrm(&p);
                 let a = self.rd(&m, sz);
-                let b = if op == 0x83 { self.fetch_simm8() & mask(sz) } else { self.fetch_sz(sz) };
+                let b = if op == 0x83 {
+                    self.fetch_simm8() & mask(sz)
+                } else {
+                    self.fetch_sz(sz)
+                };
                 let v = self.alu(m.reg, sz, a, b);
                 if m.reg != 7 {
                     self.wr(&m, sz, v);
@@ -950,7 +1010,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
             }
             0x9D => {
                 let v = self.pop(osz);
-                let v = if osz == 4 { v } else { (self.cpu.flags & 0xFFFF_0000) | v };
+                let v = if osz == 4 {
+                    v
+                } else {
+                    (self.cpu.flags & 0xFFFF_0000) | v
+                };
                 self.cpu.flags = self.normalize_flags(v);
                 self.inhibit_irq = true;
             }
@@ -1077,7 +1141,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 let cs = self.pop(osz) as u16;
                 self.cpu.set_cs(cs);
                 let f = self.pop(osz);
-                let f = if osz == 4 { f } else { (self.cpu.flags & 0xFFFF_0000) | f };
+                let f = if osz == 4 {
+                    f
+                } else {
+                    (self.cpu.flags & 0xFFFF_0000) | f
+                };
                 self.cpu.flags = self.normalize_flags(f);
             }
             0xD4 => {
@@ -1158,7 +1226,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 }
             }
             0xE4 | 0xE5 | 0xEC | 0xED => {
-                let port = if op & 8 == 0 { self.fetch8() as u16 } else { self.cpu.dx() };
+                let port = if op & 8 == 0 {
+                    self.fetch8() as u16
+                } else {
+                    self.cpu.dx()
+                };
                 if op & 1 == 0 {
                     let v = self.io.in8(port);
                     self.cpu.set_al(v);
@@ -1170,7 +1242,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 }
             }
             0xE6 | 0xE7 | 0xEE | 0xEF => {
-                let port = if op & 8 == 0 { self.fetch8() as u16 } else { self.cpu.dx() };
+                let port = if op & 8 == 0 {
+                    self.fetch8() as u16
+                } else {
+                    self.cpu.dx()
+                };
                 if op & 1 == 0 {
                     let v = self.cpu.al();
                     self.io.out8(port, v);
@@ -1258,7 +1334,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 match m.reg {
                     0 | 1 => {
                         let v = self.rd(&m, osz);
-                        let r = if m.reg == 0 { self.inc_f(osz, v) } else { self.dec_f(osz, v) };
+                        let r = if m.reg == 0 {
+                            self.inc_f(osz, v)
+                        } else {
+                            self.dec_f(osz, v)
+                        };
                         self.wr(&m, osz, r);
                     }
                     2 => {
@@ -1356,7 +1436,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                 self.cpu.sregs[if op == 0xA1 { 4 } else { 5 }] = v;
             }
             0xA2 => {
-                return Err(Stop::Unsupported { cs: self.cpu.cs(), ip: self.start_ip, what: "CPUID" });
+                return Err(Stop::Unsupported {
+                    cs: self.cpu.cs(),
+                    ip: self.start_ip,
+                    what: "CPUID",
+                });
             }
             0xA3 | 0xAB | 0xB3 | 0xBB | 0xBA => {
                 let m = self.modrm(p);
@@ -1459,7 +1543,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
                     self.cpu.flags |= ZF;
                 } else {
                     self.cpu.flags &= !ZF;
-                    let r = if op == 0xBC { v.trailing_zeros() } else { 31 - v.leading_zeros() };
+                    let r = if op == 0xBC {
+                        v.trailing_zeros()
+                    } else {
+                        31 - v.leading_zeros()
+                    };
                     self.cpu.set_reg(osz, m.reg as usize, r);
                 }
             }

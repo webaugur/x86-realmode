@@ -27,7 +27,9 @@ impl Hooks<FlatMemory, NullIo> for Exact {
     }
 }
 
-const REGS: [&str; 14] = ["ax", "bx", "cx", "dx", "cs", "ss", "ds", "es", "sp", "bp", "si", "di", "ip", "flags"];
+const REGS: [&str; 14] = [
+    "ax", "bx", "cx", "dx", "cs", "ss", "ds", "es", "sp", "bp", "si", "di", "ip", "flags",
+];
 
 fn get(m: &Machine<FlatMemory, NullIo>, r: &str) -> u16 {
     let c = &m.cpu;
@@ -83,9 +85,13 @@ fn meta_for(meta: &Value, file: &str) -> (String, u16) {
 
 fn run_file(path: &Path, mask: u16, limit: usize, show: usize) -> (usize, usize, Vec<String>) {
     let name = path.file_name().unwrap().to_string_lossy();
-    let div_file = ["F6.6", "F6.7", "F7.6", "F7.7", "D4"].iter().any(|p| name.starts_with(p));
+    let div_file = ["F6.6", "F6.7", "F7.6", "F7.7", "D4"]
+        .iter()
+        .any(|p| name.starts_with(p));
     let mut s = String::new();
-    GzDecoder::new(std::fs::File::open(path).unwrap()).read_to_string(&mut s).unwrap();
+    GzDecoder::new(std::fs::File::open(path).unwrap())
+        .read_to_string(&mut s)
+        .unwrap();
     let tests: Value = serde_json::from_str(&s).unwrap();
     let mut m = Machine::new(CpuModel::I8086, FlatMemory::new(), NullIo);
     m.stop_on_null_vector = false;
@@ -108,7 +114,10 @@ fn run_file(path: &Path, mask: u16, limit: usize, show: usize) -> (usize, usize,
             Err(e) => bad.push(format!("stop {e}")),
         }
         for r in REGS {
-            let want = fin["regs"][r].as_u64().map(|v| v as u16).unwrap_or_else(|| init["regs"][r].as_u64().unwrap() as u16);
+            let want = fin["regs"][r]
+                .as_u64()
+                .map(|v| v as u16)
+                .unwrap_or_else(|| init["regs"][r].as_u64().unwrap() as u16);
             let mut got = get(&m, r);
             let mut want2 = want;
             if r == "flags" {
@@ -123,14 +132,20 @@ fn run_file(path: &Path, mask: u16, limit: usize, show: usize) -> (usize, usize,
         // 8088's microcode-internal (architecturally undefined) flag bits: mask them like the
         // final FLAGS register.
         let fr = |r: &str| fin["regs"][r].as_u64().or(init["regs"][r].as_u64()).unwrap() as u32;
-        let exc = div_file && (fin["regs"]["sp"].is_u64() && fr("sp") == (init["regs"]["sp"].as_u64().unwrap() as u32).wrapping_sub(6) & 0xFFFF);
+        let exc = div_file
+            && (fin["regs"]["sp"].is_u64()
+                && fr("sp") == (init["regs"]["sp"].as_u64().unwrap() as u32).wrapping_sub(6) & 0xFFFF);
         let pushed_flags = ((fr("ss") << 4) + ((fr("sp") + 4) & 0xFFFF)) as usize & 0xFFFFF;
         for e in fin["ram"].as_array().unwrap() {
             let a = e[0].as_u64().unwrap() as usize;
             let mut w = e[1].as_u64().unwrap() as u8;
             let mut g = m.mem.bytes()[a];
             if exc && (a == pushed_flags || a == (pushed_flags + 1) & 0xFFFFF) {
-                let mb = if a == pushed_flags { mask as u8 } else { (mask >> 8) as u8 };
+                let mb = if a == pushed_flags {
+                    mask as u8
+                } else {
+                    (mask >> 8) as u8
+                };
                 w &= mb;
                 g &= mb;
             }
@@ -141,10 +156,20 @@ fn run_file(path: &Path, mask: u16, limit: usize, show: usize) -> (usize, usize,
         if bad.is_empty() {
             pass += 1;
         } else if fails.len() < show {
-            fails.push(format!("{} [{}]: {}", t["name"].as_str().unwrap_or(""), hex(&t["bytes"]), bad.join(", ")));
+            fails.push(format!(
+                "{} [{}]: {}",
+                t["name"].as_str().unwrap_or(""),
+                hex(&t["bytes"]),
+                bad.join(", ")
+            ));
         }
         // clean memory touched by this test
-        for e in init["ram"].as_array().unwrap().iter().chain(fin["ram"].as_array().unwrap()) {
+        for e in init["ram"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(fin["ram"].as_array().unwrap())
+        {
             m.mem.bytes_mut()[e[0].as_u64().unwrap() as usize] = 0;
         }
         // stack pushes etc. outside listed RAM are not checked; zeroing the listed bytes is enough
@@ -163,7 +188,12 @@ fn reset(m: Machine<FlatMemory, NullIo>) -> Machine<FlatMemory, NullIo> {
 }
 
 fn hex(v: &Value) -> String {
-    v.as_array().unwrap().iter().map(|b| format!("{:02X}", b.as_u64().unwrap())).collect::<Vec<_>>().join(" ")
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|b| format!("{:02X}", b.as_u64().unwrap()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[test]
@@ -178,7 +208,10 @@ fn singlestep_8088_v2() {
     };
     let meta: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("metadata.json")).unwrap()).unwrap();
     let filter = std::env::var("SST_FILTER").unwrap_or_default();
-    let limit: usize = std::env::var("SST_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+    let limit: usize = std::env::var("SST_LIMIT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(usize::MAX);
     let show: usize = std::env::var("SST_SHOW").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
     let mut files: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -228,7 +261,10 @@ fn singlestep_8088_v2() {
             }
         }
     }
-    let n_doc = res.iter().filter(|r| !matches!(r.1.as_str(), "undefined" | "fpu")).count();
+    let n_doc = res
+        .iter()
+        .filter(|r| !matches!(r.1.as_str(), "undefined" | "fpu"))
+        .count();
     println!(
         "SUMMARY documented+undocumented: {p_doc}/{t_doc} tests ({:.3}%), {files_ok}/{n_doc} files 100%",
         100.0 * p_doc as f64 / t_doc.max(1) as f64

@@ -155,11 +155,27 @@ fn main() {
     m.cpu.set_ds(seg);
     m.cpu.set_es(seg);
     m.trace = trace > 0;
-    let mut t = Tracer { left: trace, emp30, addr: 0, ops: Vec::new() };
-    let stop = if near { m.call_near(&mut t, seg, off, max) } else { m.call_far(&mut t, seg, off, max) };
-    println!("\nstop: {stop}  instructions: {}  approx 8086 cycles: {}", m.instructions, m.cycles);
+    let mut t = Tracer {
+        left: trace,
+        emp30,
+        addr: 0,
+        ops: Vec::new(),
+    };
+    let stop = if near {
+        m.call_near(&mut t, seg, off, max)
+    } else {
+        m.call_far(&mut t, seg, off, max)
+    };
+    println!(
+        "\nstop: {stop}  instructions: {}  approx 8086 cycles: {}",
+        m.instructions, m.cycles
+    );
     if emp30 {
-        println!("register ops: {} (first 12: {})", t.ops.len(), t.ops[..12.min(t.ops.len())].join(" "));
+        println!(
+            "register ops: {} (first 12: {})",
+            t.ops.len(),
+            t.ops[..12.min(t.ops.len())].join(" ")
+        );
         let mut buf = [0u8; 16];
         m.read_bytes(0x2000, 0x0130, &mut buf);
         println!("buffer ES:0130: {buf:02X?} ...");

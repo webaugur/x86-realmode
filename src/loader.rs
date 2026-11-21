@@ -155,7 +155,12 @@ pub fn build_psp<M: Memory, I: IoBus>(m: &mut Machine<M, I>, psp: u16, mem_top: 
 
 /// Load a DOS `.COM` program: PSP at `psp:0`, code at `psp:0100`, SP = FFFE with a 0 word
 /// pushed (so `RET` reaches `INT 20h`). Sets CS=DS=ES=SS=psp.
-pub fn load_com<M: Memory, I: IoBus>(m: &mut Machine<M, I>, data: &[u8], psp: u16, cmd_tail: &[u8]) -> Result<Loaded, LoadError> {
+pub fn load_com<M: Memory, I: IoBus>(
+    m: &mut Machine<M, I>,
+    data: &[u8],
+    psp: u16,
+    cmd_tail: &[u8],
+) -> Result<Loaded, LoadError> {
     if data.len() > 0xFF00 - 2 || m.lin(psp, 0) as usize + 0x10000 > 0x10_0000 {
         return Err(LoadError::TooLarge);
     }
@@ -168,12 +173,25 @@ pub fn load_com<M: Memory, I: IoBus>(m: &mut Machine<M, I>, data: &[u8], psp: u1
     c.ip = 0x100;
     c.set_sp(0xFFFE);
     m.write16(psp, 0xFFFE, 0);
-    Ok(Loaded { psp, load_seg: psp, image_len: data.len() as u32, cs: psp, ip: 0x100, ss: psp, sp: 0xFFFE })
+    Ok(Loaded {
+        psp,
+        load_seg: psp,
+        image_len: data.len() as u32,
+        cs: psp,
+        ip: 0x100,
+        ss: psp,
+        sp: 0xFFFE,
+    })
 }
 
 /// Load an MZ executable with its PSP at `psp` (image at `psp + 0x10`), apply relocations and
 /// set CS:IP, SS:SP, DS = ES = PSP and AX = 0, like DOS `EXEC`.
-pub fn load_mz<M: Memory, I: IoBus>(m: &mut Machine<M, I>, data: &[u8], psp: u16, cmd_tail: &[u8]) -> Result<Loaded, LoadError> {
+pub fn load_mz<M: Memory, I: IoBus>(
+    m: &mut Machine<M, I>,
+    data: &[u8],
+    psp: u16,
+    cmd_tail: &[u8],
+) -> Result<Loaded, LoadError> {
     let h = MzHeader::parse(data)?;
     let start = h.image_start();
     let end = h.image_end().min(data.len());

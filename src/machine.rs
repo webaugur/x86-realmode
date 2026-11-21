@@ -78,7 +78,10 @@ impl fmt::Display for Stop {
 
 impl Stop {
     pub(crate) fn rewinds_ip(&self) -> bool {
-        matches!(self, Stop::InvalidOpcode { .. } | Stop::Unsupported { .. } | Stop::UnhandledInterrupt { .. })
+        matches!(
+            self,
+            Stop::InvalidOpcode { .. } | Stop::Unsupported { .. } | Stop::UnhandledInterrupt { .. }
+        )
     }
 }
 
@@ -463,7 +466,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         let off = self.read16(0, base);
         let seg = self.read16(0, base + 2);
         if off == 0 && seg == 0 && self.stop_on_null_vector {
-            return Err(Stop::UnhandledInterrupt { vector, cs: self.cpu.cs(), ip: self.start_ip });
+            return Err(Stop::UnhandledInterrupt {
+                vector,
+                cs: self.cpu.cs(),
+                ip: self.start_ip,
+            });
         }
         let f = self.cpu.flags as u16;
         self.push16(f);
@@ -482,10 +489,7 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
     /// Execute one instruction (or deliver one pending interrupt, or run one native hook).
     pub fn step<H: Hooks<M, I>>(&mut self, h: &mut H) -> Result<(), Stop> {
         if let Some(top) = self.returns.last() {
-            if self.cpu.sp() == top.sp
-                && self.cpu.ss() == top.ss
-                && self.lin(self.cpu.cs(), self.cpu.ip) == top.lin
-            {
+            if self.cpu.sp() == top.sp && self.cpu.ss() == top.ss && self.lin(self.cpu.cs(), self.cpu.ip) == top.lin {
                 self.returns.pop();
                 return Err(Stop::Returned);
             }
@@ -579,7 +583,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         let (rs, ro) = self.far_sentinel;
         self.push16(rs);
         self.push16(ro);
-        self.returns.push(Sentinel { lin: self.lin(rs, ro), sp, ss });
+        self.returns.push(Sentinel {
+            lin: self.lin(rs, ro),
+            sp,
+            ss,
+        });
         self.cpu.set_cs(cs);
         self.cpu.ip = ip;
         self.run_call(h, max_instructions)
@@ -591,7 +599,11 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         let (ss, sp) = (self.cpu.ss(), self.cpu.sp());
         let ro = self.near_sentinel;
         self.push16(ro);
-        self.returns.push(Sentinel { lin: self.lin(cs, ro), sp, ss });
+        self.returns.push(Sentinel {
+            lin: self.lin(cs, ro),
+            sp,
+            ss,
+        });
         self.cpu.set_cs(cs);
         self.cpu.ip = ip;
         self.run_call(h, max_instructions)

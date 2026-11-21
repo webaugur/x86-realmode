@@ -53,7 +53,11 @@ impl Default for FlatMemory {
 impl FlatMemory {
     /// New zero-filled memory.
     pub fn new() -> Self {
-        FlatMemory { ram: vec![0u8; ADDRESS_SPACE + 4].into_boxed_slice(), rom_start: 0, rom_end: 0 }
+        FlatMemory {
+            ram: vec![0u8; ADDRESS_SPACE + 4].into_boxed_slice(),
+            rom_start: 0,
+            rom_end: 0,
+        }
     }
     /// Make `[start, end)` read-only for the CPU (host writes via [`FlatMemory::bytes_mut`] still work).
     pub fn set_rom(&mut self, start: u32, end: u32) {

@@ -44,10 +44,19 @@ pub fn trace_line<M: Memory, I: IoBus>(m: &mut Machine<M, I>) -> String {
     }
     let c = &m.cpu;
     let f = c.flags;
-    let fl: String = [(11, 'O'), (10, 'D'), (9, 'I'), (7, 'S'), (6, 'Z'), (4, 'A'), (2, 'P'), (0, 'C')]
-        .iter()
-        .map(|&(b, ch)| if f & (1 << b) != 0 { ch } else { '-' })
-        .collect();
+    let fl: String = [
+        (11, 'O'),
+        (10, 'D'),
+        (9, 'I'),
+        (7, 'S'),
+        (6, 'Z'),
+        (4, 'A'),
+        (2, 'P'),
+        (0, 'C'),
+    ]
+    .iter()
+    .map(|&(b, ch)| if f & (1 << b) != 0 { ch } else { '-' })
+    .collect();
     let mut s = String::new();
     let _ = write!(
         s,

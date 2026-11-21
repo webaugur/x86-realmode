@@ -24,7 +24,12 @@ const LPT: u16 = 0x378;
 const BUF: u16 = 0x0130;
 
 fn fixture(name: &str) -> Option<Vec<u8>> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/emp30").join(name)).ok()
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/emp30")
+            .join(name),
+    )
+    .ok()
 }
 
 /// The "chip" being read: byte at address A.
@@ -125,7 +130,10 @@ fn emp30_27c256_read_native_hooks() {
     };
     m.add_hook(ALG, 0x1100);
     m.add_hook(ALG, 0x2100);
-    let mut h = NativeLink { prog: Programmer::default(), int3: 0 };
+    let mut h = NativeLink {
+        prog: Programmer::default(),
+        int3: 0,
+    };
     let stop = m.call_far(&mut h, ALG, 0x6100, 1_000_000);
     assert_eq!(stop, Stop::Returned);
     assert_eq!(h.int3, 1);
@@ -138,7 +146,11 @@ fn emp30_27c256_read_native_hooks() {
     assert_eq!(m.read32(ALG, 0x08A9), 256);
     assert_eq!(m.cpu.di(), BUF + 256);
     assert_eq!((m.cpu.ss(), m.cpu.sp()), (0x3000, 0xFFFE));
-    println!("native hooks: {} instructions, {} register ops", m.instructions, h.prog.log.len());
+    println!(
+        "native hooks: {} instructions, {} register ops",
+        m.instructions,
+        h.prog.log.len()
+    );
 }
 
 // ---------------- run 2: original x86 link routines + mock FPGA on the LPT port ----------------

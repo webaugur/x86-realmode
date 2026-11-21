@@ -72,7 +72,7 @@ fn adc_sbb_chain() {
 
 #[test]
 fn inc_dec_keep_carry() {
-    // stc ; mov al,FFh ; inc al ; 
+    // stc ; mov al,FFh ; inc al ;
     let m = run(&[0xF9, 0xB0, 0xFF, 0xFE, 0xC0, 0xF4]);
     assert_eq!(m.cpu.al(), 0);
     assert!(f(&m, CF) && f(&m, ZF) && f(&m, AF));
@@ -188,7 +188,14 @@ fn divide_error_return_address_by_model() {
 fn divide_error_unhandled_stops_at_instruction() {
     let mut m = mk(CpuModel::I80286, &[0xB3, 0x00, 0xF6, 0xF3, 0xF4]);
     let s = m.run(&mut (), 100);
-    assert_eq!(s, Stop::UnhandledInterrupt { vector: 0, cs: CODE, ip: 2 });
+    assert_eq!(
+        s,
+        Stop::UnhandledInterrupt {
+            vector: 0,
+            cs: CODE,
+            ip: 2
+        }
+    );
     assert_eq!(m.cpu.ip, 2);
 }
 
@@ -228,7 +235,10 @@ fn bcd_adjust() {
 #[test]
 fn rep_movsb_and_direction() {
     // ds:0 = "HELLO"; mov si,0 ; mov di,10h ; mov cx,5 ; cld ; rep movsb
-    let mut m = mk(CpuModel::I80386, &[0xBE, 0, 0, 0xBF, 0x10, 0, 0xB9, 5, 0, 0xFC, 0xF3, 0xA4, 0xF4]);
+    let mut m = mk(
+        CpuModel::I80386,
+        &[0xBE, 0, 0, 0xBF, 0x10, 0, 0xB9, 5, 0, 0xFC, 0xF3, 0xA4, 0xF4],
+    );
     m.write_bytes(0x3000, 0, b"HELLO");
     assert_eq!(m.run(&mut (), 100), Stop::Halted);
     let mut b = [0u8; 5];
@@ -236,7 +246,10 @@ fn rep_movsb_and_direction() {
     assert_eq!(&b, b"HELLO");
     assert_eq!((m.cpu.cx(), m.cpu.si(), m.cpu.di()), (0, 5, 0x15));
     // backwards word copy: std ; mov si,2 ; mov di,22h ; mov cx,2 ; rep movsw
-    let mut m = mk(CpuModel::I80386, &[0xFD, 0xBE, 2, 0, 0xBF, 0x22, 0, 0xB9, 2, 0, 0xF3, 0xA5, 0xF4]);
+    let mut m = mk(
+        CpuModel::I80386,
+        &[0xFD, 0xBE, 2, 0, 0xBF, 0x22, 0, 0xB9, 2, 0, 0xF3, 0xA5, 0xF4],
+    );
     m.write_bytes(0x3000, 0, &[1, 2, 3, 4]);
     m.run(&mut (), 100);
     let mut b = [0u8; 4];
@@ -248,13 +261,19 @@ fn rep_movsb_and_direction() {
 #[test]
 fn repne_scasb_and_repe_cmpsb() {
     // es:0 = "ABCDEF" ; mov di,0 ; mov cx,6 ; mov al,'D' ; repne scasb
-    let mut m = mk(CpuModel::I80386, &[0xBF, 0, 0, 0xB9, 6, 0, 0xB0, b'D', 0xF2, 0xAE, 0xF4]);
+    let mut m = mk(
+        CpuModel::I80386,
+        &[0xBF, 0, 0, 0xB9, 6, 0, 0xB0, b'D', 0xF2, 0xAE, 0xF4],
+    );
     m.write_bytes(0x4000, 0, b"ABCDEF");
     m.run(&mut (), 100);
     assert!(f(&m, ZF));
     assert_eq!((m.cpu.di(), m.cpu.cx()), (4, 2));
     // ds:0 "ABCX", es:0 "ABCY": mov si,0 ; mov di,0 ; mov cx,4 ; repe cmpsb
-    let mut m = mk(CpuModel::I80386, &[0xBE, 0, 0, 0xBF, 0, 0, 0xB9, 4, 0, 0xF3, 0xA6, 0xF4]);
+    let mut m = mk(
+        CpuModel::I80386,
+        &[0xBE, 0, 0, 0xBF, 0, 0, 0xB9, 4, 0, 0xF3, 0xA6, 0xF4],
+    );
     m.write_bytes(0x3000, 0, b"ABCX");
     m.write_bytes(0x4000, 0, b"ABCY");
     m.run(&mut (), 100);
@@ -289,7 +308,7 @@ fn loop_jcxz_jcc() {
     let m = run(&[0xB9, 5, 0, 0x31, 0xC0, 0x40, 0xE2, 0xFD, 0xE3, 0x01, 0xF4, 0xF4]);
     assert_eq!(m.cpu.ax(), 5);
     assert_eq!(m.cpu.ip, 12); // jcxz taken past first HLT
-    // mov al,5 ; cmp al,7 ; jl +2 ; mov bl,1 ; hlt
+                              // mov al,5 ; cmp al,7 ; jl +2 ; mov bl,1 ; hlt
     let m = run(&[0xB0, 5, 0x3C, 7, 0x7C, 0x02, 0xB3, 1, 0xF4]);
     assert_eq!(m.cpu.bl(), 0);
 }
@@ -367,7 +386,9 @@ fn pusha_popa_enter_leave() {
 #[test]
 fn push_imm_imul_imm_bound() {
     // push 1234h ; push -1 ; pop cx ; pop dx ; mov bx,7 ; imul ax,bx,-3 ; hlt
-    let m = run(&[0x68, 0x34, 0x12, 0x6A, 0xFF, 0x59, 0x5A, 0xBB, 7, 0, 0x6B, 0xC3, 0xFD, 0xF4]);
+    let m = run(&[
+        0x68, 0x34, 0x12, 0x6A, 0xFF, 0x59, 0x5A, 0xBB, 7, 0, 0x6B, 0xC3, 0xFD, 0xF4,
+    ]);
     assert_eq!((m.cpu.cx(), m.cpu.dx(), m.cpu.ax()), (0xFFFF, 0x1234, (-21i16) as u16));
     assert!(!f(&m, OF));
     // bound ax,[0] with [0]=-5,[2]=5: ax=3 ok, ax=9 -> INT 5
@@ -376,7 +397,14 @@ fn push_imm_imul_imm_bound() {
     m.write16(0x3000, 0, (-5i16) as u16);
     m.write16(0x3000, 2, 5);
     let s = m.run(&mut (), 100);
-    assert_eq!(s, Stop::UnhandledInterrupt { vector: 5, cs: CODE, ip: 10 });
+    assert_eq!(
+        s,
+        Stop::UnhandledInterrupt {
+            vector: 5,
+            cs: CODE,
+            ip: 10
+        }
+    );
 }
 
 #[test]
@@ -389,9 +417,19 @@ fn model_differences() {
     assert_eq!(m.cpu.ip, 3);
     // 186: 0F is invalid -> stop at the instruction
     let mut m = mk(CpuModel::I80186, &[0x90, 0x0F, 0xB6, 0xC3]);
-    assert_eq!(m.run(&mut (), 10), Stop::InvalidOpcode { cs: CODE, ip: 1, opcode: 0x0F });
+    assert_eq!(
+        m.run(&mut (), 10),
+        Stop::InvalidOpcode {
+            cs: CODE,
+            ip: 1,
+            opcode: 0x0F
+        }
+    );
     // PUSHF upper bits: 8086 sets 12-15, 286 clears them
-    assert_eq!(run_model(CpuModel::I8086, &[0x9C, 0x58, 0xF4]).cpu.ax() & 0xF000, 0xF000);
+    assert_eq!(
+        run_model(CpuModel::I8086, &[0x9C, 0x58, 0xF4]).cpu.ax() & 0xF000,
+        0xF000
+    );
     assert_eq!(run_model(CpuModel::I80286, &[0x9C, 0x58, 0xF4]).cpu.ax() & 0xF000, 0);
 }
 
@@ -403,7 +441,9 @@ fn i386_extensions() {
     let m = run(&[0xB3, 0xF0, 0x0F, 0xB6, 0xC3, 0x0F, 0xBE, 0xCB, 0xF4]);
     assert_eq!((m.cpu.ax(), m.cpu.cx()), (0x00F0, 0xFFF0));
     // mov eax,12345678h ; mov ebx,0F0000001h ; add eax,ebx -> 0x02345679 CF
-    let m = run(&[0x66, 0xB8, 0x78, 0x56, 0x34, 0x12, 0x66, 0xBB, 0x01, 0, 0, 0xF0, 0x66, 0x01, 0xD8, 0xF4]);
+    let m = run(&[
+        0x66, 0xB8, 0x78, 0x56, 0x34, 0x12, 0x66, 0xBB, 0x01, 0, 0, 0xF0, 0x66, 0x01, 0xD8, 0xF4,
+    ]);
     assert_eq!(m.cpu.regs[0], 0x0234_5679);
     assert!(f(&m, CF));
     // xor ax,ax ; jz near +0100h (0F 84 rel16)
@@ -415,7 +455,9 @@ fn i386_extensions() {
     m.run(&mut (), 100);
     assert_eq!(m.cpu.ip, 0x107);
     // stc ; setc al ; bt ax,0 ; mov bx,8 ; bsf cx,bx
-    let m = run(&[0xF9, 0x0F, 0x92, 0xC0, 0x0F, 0xBA, 0xE0, 0x00, 0xBB, 8, 0, 0x0F, 0xBC, 0xCB, 0xF4]);
+    let m = run(&[
+        0xF9, 0x0F, 0x92, 0xC0, 0x0F, 0xBA, 0xE0, 0x00, 0xBB, 8, 0, 0x0F, 0xBC, 0xCB, 0xF4,
+    ]);
     assert_eq!((m.cpu.al(), m.cpu.cx()), (1, 3));
     assert!(f(&m, CF) && !f(&m, ZF));
     // mov ax,1234h ; mov bx,0ABCDh ; shld ax,bx,4 -> 234A
@@ -578,7 +620,9 @@ fn port_io_reaches_bus() {
         }
     }
     // mov dx,378h ; mov al,5Ah ; out dx,al ; inc dx ; in al,dx ; out 80h,al ; mov ax,1234h ; out dx,ax
-    let code = [0xBA, 0x78, 0x03, 0xB0, 0x5A, 0xEE, 0x42, 0xEC, 0xE6, 0x80, 0xB8, 0x34, 0x12, 0xEF, 0xF4];
+    let code = [
+        0xBA, 0x78, 0x03, 0xB0, 0x5A, 0xEE, 0x42, 0xEC, 0xE6, 0x80, 0xB8, 0x34, 0x12, 0xEF, 0xF4,
+    ];
     let mut m = Machine::new(CpuModel::I8086, FlatMemory::new(), Bus::default());
     loader::load_raw(&mut m, CODE, 0, &code);
     m.cpu.set_cs(CODE);
@@ -592,7 +636,9 @@ fn port_io_reaches_bus() {
 fn mz_loader_relocates() {
     // header (2 paragraphs) + code: mov ax,SEG data (reloc) ; mov ds,ax ; mov al,[0] ; hlt ; data paragraph
     let mut exe = vec![0u8; 32];
-    let code = [0xB8, 0x01, 0x00, 0x8E, 0xD8, 0xA0, 0x00, 0x00, 0xF4, 0, 0, 0, 0, 0, 0, 0, 0x42];
+    let code = [
+        0xB8, 0x01, 0x00, 0x8E, 0xD8, 0xA0, 0x00, 0x00, 0xF4, 0, 0, 0, 0, 0, 0, 0, 0x42,
+    ];
     let total = 32 + code.len();
     exe[0..2].copy_from_slice(b"MZ");
     exe[2..4].copy_from_slice(&((total % 512) as u16).to_le_bytes());

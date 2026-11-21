@@ -48,7 +48,10 @@ impl SerialBackend for FakeRadio {
         (!self.reply.is_empty()).then(|| self.reply.remove(0))
     }
     fn configure(&mut self, c: LineConfig) {
-        println!("  line config: {} {}{}{}", c.baud, c.data_bits, c.parity as char, c.stop_bits);
+        println!(
+            "  line config: {} {}{}{}",
+            c.baud, c.data_bits, c.parity as char, c.stop_bits
+        );
     }
     fn set_control(&mut self, dtr: bool, rts: bool) {
         self.dtr_rts = (dtr, rts);
@@ -56,7 +59,12 @@ impl SerialBackend for FakeRadio {
     }
     fn modem_status(&mut self) -> ModemStatus {
         // a radio cable that loops RTS back to CTS
-        ModemStatus { cts: self.dtr_rts.1, dsr: true, ri: false, dcd: false }
+        ModemStatus {
+            cts: self.dtr_rts.1,
+            dsr: true,
+            ri: false,
+            dcd: false,
+        }
     }
 }
 
@@ -81,7 +89,11 @@ impl TtyPort {
                 }
             }
         });
-        Ok(TtyPort { path: path.into(), out, rx })
+        Ok(TtyPort {
+            path: path.into(),
+            out,
+            rx,
+        })
     }
 }
 impl SerialBackend for TtyPort {
@@ -104,7 +116,15 @@ impl SerialBackend for TtyPort {
         };
         let stop = if c.stop_bits == 2 { "cstopb" } else { "-cstopb" };
         let _ = std::process::Command::new("stty")
-            .args(["-F", &self.path, &c.baud.to_string(), &format!("cs{}", c.data_bits), stop, "raw", "-echo"])
+            .args([
+                "-F",
+                &self.path,
+                &c.baud.to_string(),
+                &format!("cs{}", c.data_bits),
+                stop,
+                "raw",
+                "-echo",
+            ])
             .args(parity)
             .status();
     }
@@ -196,7 +216,9 @@ const PROGRAM: [u8; 0x55] = {
 };
 
 fn run<B: SerialBackend>(backend: B) {
-    let bus = Bus { com1: Uart16550::new(backend) };
+    let bus = Bus {
+        com1: Uart16550::new(backend),
+    };
     let mut m = Machine::new(CpuModel::I80286, FlatMemory::new(), bus);
     loader::load_raw(&mut m, 0x1000, 0, &PROGRAM);
     for s in [0, 1, 3] {

@@ -101,7 +101,12 @@ pub struct Cpu {
 
 impl Default for Cpu {
     fn default() -> Self {
-        Cpu { regs: [0; 8], sregs: [0; 6], ip: 0, flags: 0x0002 }
+        Cpu {
+            regs: [0; 8],
+            sregs: [0; 6],
+            ip: 0,
+            flags: 0x0002,
+        }
     }
 }
 

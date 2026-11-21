@@ -165,7 +165,11 @@ pub const DOS_WAIT_KEY: u32 = 0x4B00_0000;
 /// Service a few BIOS calls: INT 10h AH=0Eh (teletype) and AH=0Fh (video mode 3),
 /// INT 16h AH=00h/01h (read/peek key, ZF=1 when none; AH scan code is reported as 0), INT 1Ah AH=00h (tick count).
 /// Returns `None` for anything else.
-pub fn bios<M: Memory, I: IoBus, H: DosHost + ?Sized>(m: &mut Machine<M, I>, host: &mut H, vector: u8) -> Option<IntAction> {
+pub fn bios<M: Memory, I: IoBus, H: DosHost + ?Sized>(
+    m: &mut Machine<M, I>,
+    host: &mut H,
+    vector: u8,
+) -> Option<IntAction> {
     let ah = m.cpu.ah();
     match (vector, ah) {
         (0x10, 0x0E) => host.put_char(m.cpu.al()),

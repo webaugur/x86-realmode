@@ -1,0 +1,32 @@
+[package]
+name = "x86-realmode"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Embeddable 16-bit real-mode x86 (8086/186/286, 386 real-mode subset) emulator for running DOS-era code fragments from Rust, with pluggable memory, port I/O and interrupt/address hooks"
+keywords = ["x86", "8086", "emulator", "dos", "real-mode"]
+categories = ["emulators", "no-std"]
+readme = "README.md"
+rust-version = "1.70"
+exclude = ["tests/fixtures/emp30/*"]
+
+[features]
+default = ["std"]
+std = []
+dos = []
+uart = []
+disasm = ["std", "dep:iced-x86"]
+
+[dependencies]
+iced-x86 = { version = "1.21", optional = true, default-features = false, features = ["std", "decoder", "intel"] }
+
+[dev-dependencies]
+serde_json = "1"
+flate2 = "1"
+
+[[example]]
+name = "serial_bridge"
+required-features = ["uart"]
+
+[profile.release]
+debug = false

@@ -528,6 +528,10 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
             let cs = self.cpu.cs();
             let ip = self.cpu.ip;
             let lin = self.lin(cs, ip);
+            if self.skip_trap.is_some() && self.skip_trap != Some(lin) {
+                // the host moved on (e.g. loaded another program): forget the one-shot skip
+                self.skip_trap = None;
+            }
             let p = (lin >> 12) as usize;
             if self.trap_pages[p / 64] & (1 << (p % 64)) != 0 {
                 if let Ok(i) = self.traps.binary_search_by_key(&lin, |t| t.0) {

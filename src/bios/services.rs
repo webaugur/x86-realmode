@@ -180,7 +180,7 @@ pub(super) fn int13<H: BiosHost, M: Memory, I: IoBus>(b: &mut Bios<H>, m: &mut M
             m.cpu.set_ah(st);
             m.cpu.set_cf(st != 0);
         }
-        0x02 | 0x03 | 0x04 => chs_transfer(b, m, ah, drive, geo),
+        0x02..=0x04 => chs_transfer(b, m, ah, drive, geo),
         0x05 => set_status(m, drive, 0),
         0x08 => {
             let ncyl = geo.cylinders.saturating_sub(1);

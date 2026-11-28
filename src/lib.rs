@@ -40,6 +40,8 @@ pub mod loader;
 pub mod machine;
 pub mod memory;
 
+#[cfg(feature = "bios")]
+pub mod bios;
 #[cfg(feature = "disasm")]
 pub mod disasm;
 #[cfg(feature = "dos")]

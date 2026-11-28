@@ -15,6 +15,7 @@ default = ["std"]
 std = []
 dos = []
 uart = []
+bios = []
 disasm = ["std", "dep:iced-x86"]
 
 [dependencies]

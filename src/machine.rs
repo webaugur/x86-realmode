@@ -253,6 +253,24 @@ impl<M: Memory, I: IoBus> Machine<M, I> {
         m
     }
 
+    /// Power-on reset of the CPU state: all registers cleared, `CS:IP = F000:FFF0` (the 8086
+    /// reset vector, physical `FFFF0`), interrupts disabled, no pending IRQs, not halted, and
+    /// outstanding `call_far`/`call_near` sentinels forgotten. Memory, the I/O bus, traps and
+    /// options are left alone.
+    pub fn power_on_reset(&mut self) {
+        self.cpu = Cpu::default();
+        self.cpu.flags = self.normalize_flags(0);
+        self.cpu.set_cs(0xF000);
+        self.cpu.ip = 0xFFF0;
+        self.halted = false;
+        self.inhibit_irq = false;
+        self.busy_loop = None;
+        self.irq_pending = [0; 4];
+        self.any_irq = false;
+        self.skip_trap = None;
+        self.returns.clear();
+    }
+
     /// Enable or disable the A20 line. Disabled (default): FFFF:0010 wraps to 0. Enabled: the
     /// HMA (0x100000-0x10FFEF) is addressable.
     pub fn set_a20(&mut self, enabled: bool) {

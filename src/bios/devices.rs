@@ -209,6 +209,10 @@ impl Pit8253 {
     pub fn out(&self, n: usize) -> bool {
         self.ch[n].out()
     }
+    /// Whether channel `n` has been programmed with a count (it is counting).
+    pub fn is_running(&self, n: usize) -> bool {
+        self.ch[n].loaded
+    }
     /// Reload value programmed into channel `n` (0 means 65536).
     pub fn reload(&self, n: usize) -> u16 {
         self.ch[n].reload
@@ -294,11 +298,11 @@ impl Pit8253 {
 /// Intel 8255 PPI as wired in the IBM PC/XT (ports `60h`-`63h`): keyboard scan code, system
 /// control (speaker, timer gate, switch select) and the DIP-switch/status inputs.
 ///
-/// Port 60h returns the last keyboard scan code, or DIP switch bank 1 when port 61h bit 7 is
-/// set. Port 62h returns the low or high nibble of switch bank 2 plus timer channel 2 OUT on
-/// bit 5. TODO: derive the switch banks from the equipment word and memory size exactly as
+/// Port 60h returns the latched keyboard scan code (0 when none; pulse port 61h bit 7 to
+/// acknowledge), or the DIP switches when port 61h bit 7 is set (PC 5150 style). Port 62h
+/// returns a switch nibble plus timer channel 2 OUT on bit 5 (see [`Ppi8255::xt_style`]). TODO: derive the switch banks from the equipment word and memory size exactly as
 /// IBM documented (see [`PcBus::set_switches`]); cassette input; AT-style 8042 at 64h.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Ppi8255 {
     /// Last byte written to port 61h.
     pub port_b: u8,
@@ -306,10 +310,28 @@ pub struct Ppi8255 {
     pub control: u8,
     /// DIP switch bank 1 (read on port 60h while port 61h bit 7 is 1).
     pub sw1: u8,
-    /// DIP switch bank 2.
+    /// DIP switch bank 2 (PC 5150 style only, see [`Ppi8255::xt_style`]).
     pub sw2: u8,
+    /// `true` (default): IBM XT / clone wiring, a single DIP bank (`sw1`) read through port 62h,
+    /// low nibble when port 61h bit 3 is 0, high nibble when 1. `false`: PC 5150 wiring, bank 1
+    /// on port 60h (port 61h bit 7 set) and bank 2 (`sw2`) on port 62h.
+    pub xt_style: bool,
     /// Scan code last queued by the keyboard.
     pub scancode: u8,
+}
+
+impl Default for Ppi8255 {
+    fn default() -> Self {
+        Ppi8255 {
+            port_b: 0,
+            control: 0,
+            // IPL floppy, no FPU, 64K+ RAM bits, CGA 80x25, one drive
+            sw1: 0x2D,
+            sw2: 0,
+            xt_style: true,
+            scancode: 0,
+        }
+    }
 }
 
 /// MC6845 CRT controller with the CGA (`3D4`-`3DA`) or MDA (`3B4`-`3BA`) port layout. Registers
@@ -419,7 +441,7 @@ impl Dma8237 {
                 self.flip = !self.flip;
                 b
             }
-            0x08 => 0, // status: no terminal counts, no requests
+            0x08 => 0x01, // status: channel 0 terminal count reached (DRAM refresh), no requests
             _ => 0xFF,
         }
     }
@@ -462,6 +484,129 @@ impl Dma8237 {
     }
 }
 
+/// NEC 765 / Intel 8272 floppy disk controller (ports `3F2`, `3F4`, `3F5`, `3F7`): just enough
+/// of the command interface for a BIOS POST to reset it and run its recalibrate/seek test.
+///
+/// Implemented: DOR reset (raises IRQ 6 and queues four SENSE INTERRUPT results), MSR
+/// handshake, SPECIFY, SENSE DRIVE STATUS, RECALIBRATE, SEEK, SENSE INTERRUPT, and "drive not
+/// ready" results for READ ID / READ / WRITE / FORMAT. TODO: actual sector transfers through
+/// the DMA controller (the HLE BIOS reads disk images directly instead; see
+/// [`super::DiskBackend`]), media change line, motor timing.
+#[derive(Clone, Debug, Default)]
+pub struct Fdc765 {
+    /// Digital output register as last written.
+    pub dor: u8,
+    cmd: Vec<u8>,
+    need: usize,
+    result: VecDeque<u8>,
+    pending_int: VecDeque<(u8, u8)>,
+    pcn: [u8; 4],
+    irq: bool,
+}
+
+impl Fdc765 {
+    fn msr(&self) -> u8 {
+        if self.dor & 4 == 0 {
+            0x00
+        } else if !self.result.is_empty() {
+            0xD0
+        } else if self.need != 0 {
+            0x90
+        } else {
+            0x80
+        }
+    }
+    fn take_irq(&mut self) -> bool {
+        core::mem::take(&mut self.irq)
+    }
+    fn write_dor(&mut self, v: u8) {
+        let was_running = self.dor & 4 != 0;
+        self.dor = v;
+        if v & 4 == 0 {
+            self.cmd.clear();
+            self.need = 0;
+            self.result.clear();
+        } else if !was_running {
+            // leaving reset: IRQ 6 and one "ready changed" interrupt status per drive
+            self.pending_int.clear();
+            for d in 0..4u8 {
+                self.pending_int.push_back((0xC0 | d, 0));
+            }
+            self.pcn = [0; 4];
+            self.irq = true;
+        }
+    }
+    fn write_data(&mut self, v: u8) {
+        if !self.result.is_empty() {
+            return;
+        }
+        if self.cmd.is_empty() {
+            self.need = match v & 0x1F {
+                0x03 => 3,
+                0x04 => 2,
+                0x05 | 0x06 => 9,
+                0x07 => 2,
+                0x08 => 1,
+                0x0A => 2,
+                0x0D => 6,
+                0x0F => 3,
+                _ => 1,
+            };
+        }
+        self.cmd.push(v);
+        if self.cmd.len() < self.need {
+            return;
+        }
+        let c = core::mem::take(&mut self.cmd);
+        self.need = 0;
+        let drive = c.get(1).copied().unwrap_or(0) & 3;
+        match c[0] & 0x1F {
+            0x03 => {}
+            0x04 => self.result.push_back(0x30 | drive),
+            0x07 => {
+                self.pcn[drive as usize] = 0;
+                self.pending_int.push_back((0x20 | drive, 0));
+                self.irq = true;
+            }
+            0x0F => {
+                let to = c.get(2).copied().unwrap_or(0);
+                self.pcn[drive as usize] = to;
+                self.pending_int.push_back((0x20 | drive, to));
+                self.irq = true;
+            }
+            0x08 => match self.pending_int.pop_front() {
+                Some((st0, pcn)) => {
+                    self.result.push_back(st0);
+                    self.result.push_back(pcn);
+                }
+                None => self.result.push_back(0x80),
+            },
+            0x0A | 0x05 | 0x06 | 0x0D => {
+                // drive not ready: abnormal termination, 7 result bytes
+                self.result.extend([0x48 | drive, 0x01, 0, 0, 0, 0, 0]);
+                self.irq = true;
+            }
+            _ => self.result.push_back(0x80),
+        }
+    }
+    fn read(&mut self, port: u16) -> u8 {
+        match port & 7 {
+            2 => self.dor,
+            4 => self.msr(),
+            5 => self.result.pop_front().unwrap_or(0),
+            7 => 0x00,
+            _ => 0xFF,
+        }
+    }
+    fn write(&mut self, port: u16, v: u8) {
+        match port & 7 {
+            2 => self.write_dor(v),
+            5 => self.write_data(v),
+            _ => {}
+        }
+    }
+}
+
 type Registered = (u16, u16, Box<dyn PortDevice>);
 
 /// An [`IoBus`] with the standard PC/XT motherboard chips plus a registration point for more.
@@ -483,6 +628,10 @@ pub struct PcBus<I: IoBus> {
     pub cga: CrtController,
     /// MDA controller (ports `3B4`-`3BA`).
     pub mda: CrtController,
+    kbd_reset: bool,
+    timer_acc: u32,
+    /// Floppy controller (ports `3F0`-`3F7`).
+    pub fdc: Fdc765,
     /// Keyboard scan codes waiting to be read from port 60h.
     pub kbd: VecDeque<u8>,
     /// Bytes written to port 80h (the conventional POST diagnostic code port), oldest first,
@@ -503,6 +652,9 @@ impl<I: IoBus> PcBus<I> {
             dma: Dma8237::default(),
             cga: CrtController::new(0x3D4),
             mda: CrtController::new(0x3B4),
+            fdc: Fdc765::default(),
+            kbd_reset: false,
+            timer_acc: 0,
             kbd: VecDeque::new(),
             post_codes: Vec::new(),
             fallback,
@@ -521,11 +673,22 @@ impl<I: IoBus> PcBus<I> {
         self.ppi.sw2 = sw2;
     }
 
-    /// Queue a keyboard scan code (port 60h) and assert IRQ 1.
+    /// Set the DIP switches from a [`crate::bios::BiosConfig`]: bank 1 becomes the low byte of
+    /// the equipment word (IPL floppy, FPU, RAM bits, video, floppy count), the layout both IBM
+    /// BIOSes and GLaBIOS read back through the PPI.
+    pub fn configure(&mut self, cfg: &super::BiosConfig) {
+        self.ppi.sw1 = cfg.equipment_word() as u8;
+    }
+
+    /// Queue a keyboard scan code. The first one is latched on port 60h and asserts IRQ 1; the
+    /// next is delivered when software acknowledges by pulsing port 61h bit 7.
     pub fn push_scancode(&mut self, code: u8) {
-        self.kbd.push_back(code);
-        self.ppi.scancode = code;
-        self.pic.raise(1);
+        if self.ppi.scancode == 0 {
+            self.ppi.scancode = code;
+            self.pic.raise(1);
+        } else {
+            self.kbd.push_back(code);
+        }
     }
 
     /// Assert IRQ 0 (call at 18.2065 Hz, or from the PIT model's channel 0).
@@ -533,9 +696,41 @@ impl<I: IoBus> PcBus<I> {
         self.pic.raise(0);
     }
 
+    /// Advance the devices by `cpu_cycles` CPU clock cycles (the PIT input clock is the CPU
+    /// clock / 4 on a 4.77 MHz PC) and return the next deliverable interrupt vector, if any.
+    /// Channel 0 raises IRQ 0 at its programmed period once it has been programmed. Call it
+    /// between short `run` slices (a few hundred instructions) with the cycles elapsed in the
+    /// slice (`Machine::cycles` difference; add some when the CPU is halted) and pass the result
+    /// to [`crate::Machine::raise_irq`].
+    pub fn clock(&mut self, cpu_cycles: u64) -> Option<u8> {
+        let ticks = (cpu_cycles / 4) as u32;
+        self.pit.advance(ticks);
+        if self.pit.is_running(0) {
+            let period = match self.pit.reload(0) {
+                0 => 65536,
+                n => n as u32,
+            };
+            self.timer_acc += ticks;
+            while self.timer_acc >= period {
+                self.timer_acc -= period;
+                self.pic.raise(0);
+            }
+        } else {
+            self.timer_acc = 0;
+        }
+        self.poll_irq()
+    }
+
     /// Next deliverable interrupt vector from the PIC, if any. Call between `run` slices and
     /// pass the result to [`crate::Machine::raise_irq`].
+    ///
+    /// This is also the devices' clock for asynchronous answers (the keyboard's `0AAh` reset
+    /// response), so call it regularly, e.g. every few hundred instructions.
     pub fn poll_irq(&mut self) -> Option<u8> {
+        if self.kbd_reset {
+            self.kbd_reset = false;
+            self.push_scancode(0xAA);
+        }
         self.pic.poll()
     }
 }
@@ -552,24 +747,26 @@ impl<I: IoBus> IoBus for PcBus<I> {
             0x20 | 0x21 => self.pic.read(port & 1 != 0),
             0x40..=0x43 => self.pit.read(port),
             0x60 => {
-                if self.ppi.port_b & 0x80 != 0 {
+                if self.ppi.port_b & 0x80 != 0 && !self.ppi.xt_style {
                     self.ppi.sw1
                 } else {
-                    self.kbd.pop_front().unwrap_or(self.ppi.scancode)
+                    self.ppi.scancode
                 }
             }
             0x61 => self.ppi.port_b,
             0x62 => {
+                let bank = if self.ppi.xt_style { self.ppi.sw1 } else { self.ppi.sw2 };
                 let sw = if self.ppi.port_b & 0x08 != 0 {
-                    self.ppi.sw2 >> 4
+                    bank >> 4
                 } else {
-                    self.ppi.sw2 & 0x0F
+                    bank & 0x0F
                 };
                 sw & 0x0F | (self.pit.out(2) as u8) << 5
             }
             0x63 => self.ppi.control,
             0x3B4..=0x3BA => self.mda.read(port),
             0x3D4..=0x3DA => self.cga.read(port),
+            0x3F0..=0x3F7 => self.fdc.read(port),
             _ => self.fallback.in8(port),
         }
     }
@@ -589,15 +786,34 @@ impl<I: IoBus> IoBus for PcBus<I> {
             0x20 | 0x21 => self.pic.write(port & 1 != 0, val),
             0x40..=0x43 => self.pit.write(port, val),
             0x61 => {
-                // bit 7 pulses the keyboard clear line: drop the buffered scan code
-                if val & 0x80 != 0 && self.ppi.port_b & 0x80 == 0 {
-                    self.ppi.scancode = 0;
-                }
+                let old = self.ppi.port_b;
                 self.ppi.port_b = val;
+                // Keyboard clock released (bit 6 low -> high): the XT keyboard resets itself
+                // and answers with the 0AAh basic-assurance code.
+                // The answer arrives a little later (after the acknowledge in the same write),
+                // so it is delivered from `poll_irq`.
+                if old & 0x40 == 0 && val & 0x40 != 0 {
+                    self.kbd.clear();
+                    self.kbd_reset = true;
+                }
+                // Bit 7 rising edge acknowledges the scan code; the next queued one (if any)
+                // is latched.
+                if old & 0x80 == 0 && val & 0x80 != 0 {
+                    self.ppi.scancode = 0;
+                    if let Some(next) = self.kbd.pop_front() {
+                        self.push_scancode(next);
+                    }
+                }
             }
             0x63 => self.ppi.control = val,
             0x3B4..=0x3BA => self.mda.write(port, val),
             0x3D4..=0x3DA => self.cga.write(port, val),
+            0x3F0..=0x3F7 => {
+                self.fdc.write(port, val);
+                if self.fdc.take_irq() {
+                    self.pic.raise(6);
+                }
+            }
             _ => self.fallback.out8(port, val),
         }
     }

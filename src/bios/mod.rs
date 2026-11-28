@@ -62,7 +62,7 @@ mod rom;
 mod services;
 mod video;
 
-pub use devices::{PcBus, PortDevice};
+pub use devices::{Dma8237, Fdc765, PcBus, Pic8259, Pit8253, PortDevice, Ppi8255};
 pub use disk::{DiskBackend, DiskError, Geometry, ImageDisk, SECTOR};
 pub use host::{BasicHost, BiosHost, RtcTime};
 pub use rom::{

@@ -36,7 +36,7 @@ fn main() {
         std::process::exit(2);
     };
     let mut budget: u64 = 50_000_000;
-    let (mut sw1, mut sw2) = (0x2Fu8, 0x0Fu8);
+    let (mut sw1, mut sw2) = (0x2Du8, 0x00u8);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_default();
         match a.as_str() {
@@ -61,29 +61,16 @@ fn main() {
     );
     reset(&mut m);
 
-    let mut timer_acc = 0u32;
     let mut last_cycles = 0u64;
     let end;
     loop {
-        let s = m.run(&mut (), 20_000);
-        // feed the PIT (clock = CPU clock / 4) and raise IRQ 0 per programmed period
+        let s = m.run(&mut (), 200);
         let mut dc = m.cycles - last_cycles;
         last_cycles = m.cycles;
         if matches!(s, Stop::Halted) {
             dc += 4000; // time passes while halted
         }
-        let ticks = (dc / 4) as u32;
-        m.io.pit.advance(ticks);
-        let period = match m.io.pit.reload(0) {
-            0 => 65536,
-            n => n as u32,
-        };
-        timer_acc += ticks;
-        while timer_acc >= period {
-            timer_acc -= period;
-            m.io.raise_timer_irq();
-        }
-        if let Some(v) = m.io.poll_irq() {
+        if let Some(v) = m.io.clock(dc) {
             m.raise_irq(v);
         }
         match s {

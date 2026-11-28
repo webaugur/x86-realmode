@@ -806,6 +806,17 @@ fn pic_masks_vectors_and_eoi() {
     bus.out8(0x21, 0x08);
     bus.out8(0x21, 0x09);
     assert_eq!(bus.in8(0x21), 0x00, "ICW1 clears the mask");
+    // keyboard reset: clock low then released; the 0AAh answer comes via poll_irq
+    bus.out8(0x61, 0x00);
+    bus.out8(0x61, 0xC0);
+    bus.out8(0x61, 0x40);
+    bus.out8(0x21, 0xFD); // unmask IRQ1 only
+    assert_eq!(bus.poll_irq(), Some(0x09));
+    assert_eq!(bus.in8(0x60), 0xAA);
+    bus.out8(0x20, 0x20);
+    bus.out8(0x61, 0xC0); // acknowledge
+    bus.out8(0x61, 0x40);
+    assert_eq!(bus.in8(0x60), 0x00);
     bus.out8(0x21, 0xFC); // unmask IRQ0, IRQ1
     assert_eq!(bus.in8(0x21), 0xFC);
     bus.raise_timer_irq();
@@ -818,6 +829,8 @@ fn pic_masks_vectors_and_eoi() {
     assert_eq!(bus.in8(0x20), 0x00);
     assert_eq!(bus.poll_irq(), Some(0x09));
     assert_eq!(bus.in8(0x60), 0x1E);
+    bus.out8(0x61, 0xC0); // ack: latch clears
+    assert_eq!(bus.in8(0x60), 0x00);
 }
 
 #[test]
@@ -849,11 +862,19 @@ fn pit_latch_reads_decrement() {
 #[test]
 fn ppi_switches_cga_status_and_dma_registers() {
     let mut bus = PcBus::new(NullIo);
+    bus.ppi.xt_style = false;
     bus.set_switches(0x6D, 0x0B);
     bus.out8(0x61, 0x80);
     assert_eq!(bus.in8(0x60), 0x6D, "SW1 when port 61h bit 7 set");
     bus.out8(0x61, 0x00);
     assert_eq!(bus.in8(0x62) & 0x0F, 0x0B);
+    // XT wiring: one bank on port 62h, nibble chosen by port 61h bit 3
+    let mut xt = PcBus::new(NullIo);
+    xt.configure(&BiosConfig::default());
+    xt.out8(0x61, 0x00);
+    assert_eq!(xt.in8(0x62) & 0x0F, 0x01, "IPL floppy bit");
+    xt.out8(0x61, 0x08);
+    assert_eq!(xt.in8(0x62) & 0x0F, 0x02, "video 10b = CGA 80x25, one floppy");
     // CGA status toggles so retrace loops end
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..16 {

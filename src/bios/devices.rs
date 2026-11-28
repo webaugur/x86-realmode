@@ -485,6 +485,9 @@ pub struct PcBus<I: IoBus> {
     pub mda: CrtController,
     /// Keyboard scan codes waiting to be read from port 60h.
     pub kbd: VecDeque<u8>,
+    /// Bytes written to port 80h (the conventional POST diagnostic code port), oldest first,
+    /// capped at 4096 entries. Port 80h is the DMA page register for channel 0 here as well.
+    pub post_codes: Vec<u8>,
     /// Bus for ports no device claims.
     pub fallback: I,
     devices: Vec<Registered>,
@@ -501,6 +504,7 @@ impl<I: IoBus> PcBus<I> {
             cga: CrtController::new(0x3D4),
             mda: CrtController::new(0x3B4),
             kbd: VecDeque::new(),
+            post_codes: Vec::new(),
             fallback,
             devices: Vec::new(),
         }
@@ -576,7 +580,12 @@ impl<I: IoBus> IoBus for PcBus<I> {
             }
         }
         match port {
-            0x00..=0x0F | 0x80..=0x8F => self.dma.write(port, val),
+            0x00..=0x0F | 0x80..=0x8F => {
+                if port == 0x80 && self.post_codes.len() < 4096 {
+                    self.post_codes.push(val);
+                }
+                self.dma.write(port, val)
+            }
             0x20 | 0x21 => self.pic.write(port & 1 != 0, val),
             0x40..=0x43 => self.pit.write(port, val),
             0x61 => {

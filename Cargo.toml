@@ -31,3 +31,11 @@ required-features = ["uart"]
 
 [profile.release]
 debug = false
+
+[[example]]
+name = "bios_demo"
+required-features = ["bios"]
+
+[[example]]
+name = "rom_boot"
+required-features = ["bios"]

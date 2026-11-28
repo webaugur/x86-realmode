@@ -15,7 +15,8 @@
 //! * [`loader`] loads raw blobs, `.COM` and MZ `.EXE` files and builds a minimal PSP.
 //!
 //! Optional features: `std` (default; `std::error::Error` impls), `dos` (small INT 21h/BIOS
-//! service subset), `uart` (8250/16550 UART model + INT 14h helper), `disasm` (trace/disassembly
+//! service subset), `bios` (a minimal Rust BIOS: IVT, BDA, INT 10h-1Ah, option ROMs, disk images,
+//! plus ROM-boot plumbing and PC chip models), `uart` (8250/16550 UART model + INT 14h helper), `disasm` (trace/disassembly
 //! via `iced-x86`).
 //!
 //! ```

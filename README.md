@@ -137,7 +137,101 @@ jz`) run normally; pace them in your `IoBus` (see `examples/serial_bridge.rs`).
 | `std` (default) | `std::error::Error` for `Stop` and `LoadError`. Turn it off for `no_std`. |
 | `dos` | `dos::int21` (INT 21h 00/01/02/06/07/08/09/0B/19/25/2A/2C/30/35/4C) and `dos::bios` (INT 10h 0E/0F, INT 16h 00/01, INT 1Ah 00), backed by a small `DosHost` trait for console, keys and clock. A blocking key read with no key returns `Stop::Host(DOS_WAIT_KEY)` with IP rewound. No file system. |
 | `uart` | `uart::Uart16550`, a register-level 8250/16450/16550A model (DLAB, IER/IIR/FCR with FIFO detection, LCR/MCR/LSR/MSR with delta bits, loopback, OUT2-gated `irq_pending()`). It sits on a `SerialBackend` trait (bytes, line config, DTR/RTS, BREAK, CTS/DSR/RI/DCD). It also includes `uart::int14`, BIOS INT 14h AH=00–03 on top of the model. |
+| `bios` | An optional minimal PC BIOS, high-level-emulated in Rust, plus the plumbing to boot a real BIOS ROM image. See the next section. |
 | `disasm` | `disasm::{disassemble, disassemble_at, trace_line}` using `iced-x86` (only with this feature). |
+
+## The `bios` feature: a minimal Rust BIOS, and booting a real BIOS ROM
+
+Off by default; EMP-30 and other fragment runners never need it. Two ways to use it:
+
+**HLE mode (`BootMode::Hle`).** `Bios::install` (called by `Bios::init`) does what a POST leaves
+behind:
+
+* all 256 interrupt vectors point at 16-byte stubs in segment `F000` (`F000:E000` + 16 per
+  vector). Each stub is real `IRET` code (IRQ stubs also send the PIC EOI; INT 08h chains INT 1Ch),
+  and Rust services it through `add_hook` traps. Programs that hook a vector and chain to the
+  old handler (`pushf`/`call far`, or `jmp far`) work, and option ROMs can replace INT 13h/19h;
+* the BIOS Data Area at `0040:0000`: COM1-4 and LPT1-3 base ports from `BiosConfig`, equipment
+  word, memory size, keyboard buffer pointers and ring, video mode/columns/page/cursor, tick
+  counter and midnight flag, hard disk count, timeouts, and more;
+* `F000:FFF0` is a far `JMP` to a `HLT` loop, the model ID is at `F000:FFFE` (`0xFE` XT by
+  default), the BIOS date at `F000:FFF5`, INT 1Eh points at a diskette parameter table, and the
+  `call_far` sentinel moves to `F000:F008` so it never collides with the reset vector.
+
+Services (`BiosHost` supplies console, keys, clock, printer, serial and disks; everything has a
+default):
+
+| INT | Implemented |
+|---|---|
+| 08h / 1Ch | Timer tick: call `bios.tick(&mut m)` at 18.2065 Hz. Increments the BDA counter (with midnight rollover) and chains the user's INT 1Ch hook. |
+| 09h / 16h | Keyboard through the BDA ring: `bios.push_key(&mut m, scan, ascii)` or `BiosHost::poll_key`. AH=00/10 block by halting the CPU on the stub (`Stop::Halted`) until a key arrives; 01/11 peek, 02/12 shift flags, 05 store key. |
+| 10h | Text mode: set mode, cursor shape/position, page, scroll, read/write char and attribute, teletype (also sent to `BiosHost::put_char`), write string, get mode. Text goes to video RAM at `B800`/`B000`. |
+| 11h, 12h | Equipment word, memory size. |
+| 13h | Disk through the pluggable `DiskBackend` trait: AH=00, 01, 02, 03, 04, 05, 08, 0Ch/0Dh/10h/11h/14h (success), 15h, 16h; CHS limits, DMA-boundary error 09h, write protect 03h, BDA status. `ImageDisk` derives CHS geometry from the image size (160K to 2.88M floppies; other sizes are treated as hard disks with 16 heads and 63 sectors). |
+| 14h | `BiosHost::serial` (with the `uart` feature, call `uart::int14` there); otherwise a timeout status (`AH=80h`). |
+| 15h | AH=88h, C0h (configuration table at `F000:F120`). With `at_services` or model `0xFC`: AH=86h wait, 4Fh. Everything else returns `CF=1, AH=86h`. |
+| 17h | Printer through `BiosHost` (default status `90h`: not busy, selected). |
+| 18h / 19h | INT 19h loads the boot sector from `boot_order` (default A:, then C:) to `0000:7C00` and jumps there with `DL` = drive. If an option ROM hooked INT 19h, `Bios::boot_hle` goes through the IVT so the hook runs. INT 18h or no bootable disk: `Stop::Host(STOP_INT18 / STOP_NO_BOOT)`. |
+| 1Ah | AH=00/01 ticks, 02/04 RTC time/date from `BiosHost::rtc` (no RTC: `CF=1`). |
+| 20h | `Stop::Host(STOP_EXIT)`. |
+
+Anything else is silently ignored (`Unhandled::Iret`, the default) or stops the run with
+`Stop::Host(STOP_UNHANDLED | vector)` (`Unhandled::Stop`), which helps find the services a
+program needs. A minimal run:
+
+```rust
+use x86_realmode::bios::{BasicHost, Bios, BiosConfig, ImageDisk};
+use x86_realmode::{CpuModel, FlatMemory, Machine, NullIo};
+
+let mut m = Machine::new(CpuModel::I8086, FlatMemory::new(), NullIo);
+let mut host = BasicHost::new();
+host.attach_disk(0x00, ImageDisk::from_file("dos.img")?);
+let mut bios = Bios::new(host, BiosConfig::default());
+let stop = bios.boot_hle(&mut m, 50_000_000); // init, option ROM scan, INT 19h, run
+```
+
+`Bios<H>` implements `Hooks`. If you also need your own hooks, call `bios.handle_trap(m, cs, ip)`
+from your `Hooks::trap`.
+
+**Option ROMs.** `scan_option_roms` does the standard scan: every 2 KB from `C800` to `F3FF`,
+`55 AA`, length in 512-byte units, checksum, then a far call to `seg:0003` with a valid stack
+(registers are saved and restored, DS = `0040`), skipping past the ROM's declared length.
+`load_option_rom` validates and places an image in the first free slot, so it works the same for
+HLE mode and for a real BIOS ROM, which does its own scan (GLaBIOS does; see below).
+
+**ROM mode (`BootMode::Rom`).** `load_rom` maps a BIOS image (2 KB to 128 KB, power of two) to end
+at `FFFFF` and reports its checksum, `protect_rom_flat` makes it read-only, and `reset` sets
+`CS:IP = F000:FFF0` like power-on. `PcBus` is an `IoBus` with the motherboard chips a POST looks
+for and a `register(lo, hi, device)` point for more (registered devices win over the built-ins):
+8259 PIC, 8253 PIT (decrementing counters), 8255 PPI (XT or 5150 switch wiring, keyboard reset
+and scan code latch), 8237 DMA registers, 6845 CGA and MDA, a 765 FDC command stub, and a port 80h
+POST-code log. Drive the devices with `PcBus::clock(cycles)` between short `run` slices and pass
+the vector it returns to `raise_irq`.
+
+**Status with GLaBIOS 0.4.2 (8088, XT 5160 build).** `cargo run --release --features bios
+--example rom_boot -- GLABIOS_0.4.2_8X.ROM` runs the whole POST: RAM size and test (640 KB OK),
+video detection (CGA), PIT/PIC/PPI/DMA checks, keyboard reset, floppy controller reset and
+recalibrate/seek, the option ROM scan (an option ROM at `C800` is found, initialised, and can hook
+INT 19h; this is tested), and the INT 19h bootstrap, which prints "Disk Boot Fail" because no
+floppy sectors can be read yet. **Missing:** FDC sector transfers via the 8237 (so no booting from
+a floppy through the real ROM; use HLE mode, or give the ROM an option ROM that hooks INT 13h/19h),
+speaker and PIT mode-accurate timing, serial/parallel port detection devices (no UARTs are
+attached unless you register them), RTC. These are marked TODO in `bios/devices.rs`.
+
+**The ROM image is a runtime file you supply.** GLaBIOS is GPLv3. It is **not** bundled,
+vendored or downloaded by this crate, which stays MIT OR Apache-2.0; keeping the ROM an external
+file keeps its license from reaching this code. The tests and examples only read a path you give
+them: `rom_boot` takes the path as an argument, and `tests/rom_boot_env.rs` is skipped unless
+`X86RM_BIOS_ROM` is set (`X86RM_BIOS_EXPECT` optionally names a string that must appear on the
+screen).
+
+```sh
+cargo run --features bios --example bios_demo                       # HLE: COM program reads COM1 from the BDA
+cargo run --release --features bios --example rom_boot -- BIOS.ROM  # real BIOS ROM POST report + screen dump
+X86RM_BIOS_ROM=BIOS.ROM cargo test --release --features bios --test rom_boot_env -- --nocapture
+```
+
+The feature is `no_std` + `alloc` compatible (the `thumbv6m` build is part of `make nostd`).
 
 ### Porting a serial (radio programming) tool
 
@@ -176,6 +270,8 @@ and finally sends through INT 14h. The example runs against a simulated radio, o
 cargo run --example trace_fragment --features disasm            # EMP-30 27C256 read routine, traced
 cargo run --example trace_fragment --features disasm -- blob.bin 2000:0100 --near --trace 100
 cargo run --example serial_bridge --features uart                # virtual 16550 + INT 14h
+cargo run --example bios_demo --features bios                    # HLE BIOS demo
+cargo run --release --example rom_boot --features bios -- ROM    # boot a real BIOS ROM you supply
 cargo run --release --example bench                              # interpreter throughput
 ```
 
@@ -183,7 +279,7 @@ cargo run --release --example bench                              # interpreter t
 
 ```sh
 cargo test                                  # unit + integration tests
-cargo test --features dos,uart,disasm       # plus feature tests and doc tests
+cargo test --all-features                   # also bios, dos, uart, disasm; plus feature tests and doc tests
 cargo clippy --all-targets -- -D warnings
 make arm                                    # ARMv6 library build
 make arm-test                               # whole test suite on ARMv6 under QEMU (cross-rs)
@@ -196,6 +292,7 @@ make sst-fetch sst                          # opt-in SingleStepTests 8088 confor
   plus API tests (sentinel calls, breakpoints, native hooks, busy-wait skip/emulate, A20, IRQ and
   HLT, TF, port I/O, MZ and COM loaders).
 * `tests/emp30_fragment.rs`: real EMP-30 code (see below).
+* `tests/bios.rs` (feature `bios`): IVT/BDA layout, INT 08h/10h/11h/12h/13h/14h/15h/16h/17h/19h/1Ah, disks, option ROM scan and placement, ROM load and reset, PIC/PIT/PPI/CGA/DMA models, a UART-backed INT 14h; `tests/rom_boot_env.rs`: optional real-ROM boot.
 * `tests/dos_services.rs` (feature `dos`) and unit tests in `src/uart.rs` (feature `uart`).
 * `tests/singlestep_8088.rs`: **opt-in** (`#[ignore]`). It runs the
   [SingleStepTests/8088](https://github.com/SingleStepTests/8088) v2 JSON vectors (MIT licence,
@@ -241,8 +338,8 @@ build):
 ## Open items
 
 * 32-bit addressing (`67h`), unreal mode, protected mode, x87, and CPUID are not implemented.
-* There is no PIC or PIT model. Hosts raise IRQs themselves; INT 1Ah and BDA tick updates are up
-  to the host or the `dos` helper.
+* Without the `bios` feature there is no PIC, PIT or BDA: hosts raise IRQs themselves. With it,
+  see the BIOS section for what is modelled and what is not.
 * The DOS subset has no file or handle I/O (`3Dh`–`42h`), memory allocation (`48h`–`4Ah`), or
   EXEC. Those would be needed to run whole radio-programming EXEs that save codeplug files.
 * 80186/286/386-specific behaviour is covered by hand-written tests only. The SingleStepTests
